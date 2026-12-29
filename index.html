@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rail &amp; Thread</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<script src="https://js.puter.com/v2/"></script>
+<style>
+:root{--bg:#e9ebee;--card:#fff;--ink:#1c2150;--mute:#5d6280;--tag:#ffcf33}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+header,main{max-width:1100px;margin:auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:clamp(2.2rem,7vw,4.5rem);line-height:1;margin:24px 0 8px}
+button,.btn{font:inherit;font-weight:700;border:2px solid var(--ink);background:none;color:var(--ink);padding:8px 14px;cursor:pointer;border-radius:4px;text-decoration:none;display:inline-block}
+button.main{background:var(--ink);color:#fff}
+button:disabled{opacity:.4;cursor:wait}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0;border-bottom:4px solid var(--ink);padding-bottom:12px}
+nav button[aria-pressed=true]{background:var(--tag)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:20px}
+article{background:var(--card);padding:14px}
+article img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.price{background:var(--tag);color:#1c2150;font-weight:700;padding:2px 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+dialog{border:0;padding:20px;width:min(720px,94vw);max-height:92vh;color:var(--ink)}
+dialog::backdrop{background:#1c2150cc}
+fieldset{margin:12px 0;border:2px solid var(--ink)}fieldset label{display:flex;gap:8px;align-items:center;margin:6px 0;flex:1}fieldset img{width:48px;height:48px;object-fit:cover}.line{display:flex;gap:8px;align-items:center}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.views div{background:var(--bg);min-height:260px;display:grid;place-items:center;text-align:center;padding:6px;color:var(--mute)}
+.views img{max-width:100%;max-height:420px}
+input[type=password]{width:100%;padding:8px;font:inherit}
+@media(max-width:560px){.views{grid-template-columns:1fr}}
+button,.btn{touch-action:manipulation;min-height:44px}
+input[type=file]{max-width:100%}
+header{position:sticky;top:0;background:var(--bg);z-index:2}
+@media(max-width:560px){
+header,main{padding:12px}
+#grid{grid-template-columns:1fr 1fr;gap:10px}
+article{padding:8px}
+article h3{font-size:1rem;margin:8px 0}
+article .row button{width:100%}
+dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;padding:14px}
+.views div{min-height:160px}
+.row #go{width:100%}
+}
+</style>
+</head>
+<body>
+<header><strong>Rail &amp; Thread</strong><button id="cartBtn">Cart (0)</button></header>
+<main>
+<h1>See it on you before you buy.</h1>
+<p>Add pieces to your cart, build an outfit, and try it all on at once.</p>
+<nav id="filters"></nav>
+<div id="grid"></div>
+</main>
+
+<dialog id="cart">
+<h2>Your cart</h2>
+<p>Pick up to one item from each category to try on together.</p>
+<div id="items"></div>
+<div class="row"><button class="main" id="outfitBtn">Try on outfit</button><button onclick="cart.close()">Close</button></div>
+<p><small>This is a showcase, so there is no checkout.</small></p>
+</dialog>
+
+<dialog id="tryon">
+<h2 id="tTitle"></h2>
+<p><label>Your full-body photo<br><input type="file" id="photo" accept="image/*"></label></p>
+<p><label><input type="checkbox" id="ok"> I am 18 or older and this is my photo, or I have the adult’s permission. It will be sent to Puter and Google to make the preview.</label></p>
+<p><small>The first try-on asks you to sign in to Puter. Usage comes out of your Puter account.</small></p>
+<div class="views"><div id="before">Your photo</div><div id="after">Your try-on</div></div>
+<p id="status" role="status"></p>
+<div class="row">
+<button class="main" id="go">Try it on</button>
+<button id="copy">Copy prompt</button>
+<button id="save">Download product images</button>
+<button onclick="tryon.close()">Close</button>
+</div>
+<p><small>Not working? Copy the prompt, download the product image, and give them plus your photo to the Gemini app. AI previews show style, not real fit or size.</small></p>
+</dialog>
+
+<script>
+const MODEL='google/gemini-3.1-flash-image';
+const CATS=['Shirts','Jackets','Pants'];
+const PRODUCTS=[
+ ['Oxford shirt','Shirts','#8fb3de','light blue button-up oxford cotton shirt, long sleeves',1450,'images/oxford.jpg'],
+ ['Basic tee','Shirts','#f2f2ee','plain off-white crew-neck cotton T-shirt',650,'images/tee.jpg'],
+ ['Denim jacket','Jackets','#3d5a80','mid-blue denim trucker jacket',2900,'images/denim.jpg'],
+ ['Bomber jacket','Jackets','#4b5338','olive green zip-up bomber jacket',3200,'images/bomber.jpg'],
+ ['Black jeans','Pants','#222226','black slim-straight jeans',1900,'images/jeans.jpg'],
+ ['Khaki chinos','Pants','#b59f73','khaki straight-leg chino trousers',1700,'images/chinos.jpg']
+].map(([name,cat,color,desc,price,img])=>({name,cat,desc,price,img}));
+const $=id=>document.getElementById(id);
+const bag=[],pick={};let outfit=[],person,job=0;
+
+function show(cat){
+ filter=cat;
+ $('filters').innerHTML='';
+ ['All',...CATS].forEach(c=>{
+  const b=document.createElement('button');b.textContent=c;b.setAttribute('aria-pressed',c===cat);b.onclick=()=>show(c);$('filters').append(b);
+ });
+ $('grid').innerHTML='';
+ PRODUCTS.filter(p=>cat==='All'||p.cat===cat).forEach(p=>{
+  const a=document.createElement('article');
+  a.innerHTML=`<img src="${p.img}" alt="${p.name}"><h3>${p.name}</h3><span class="price">৳${p.price}</span><div class="row"><button class="main">Add to cart</button></div>`;
+  const add=a.querySelector('button');
+  if(bag.includes(p)){add.textContent='In cart';add.disabled=true}
+  add.onclick=()=>{bag.push(p);pick[p.cat]??=p;add.textContent='In cart';add.disabled=true;count()};
+  $('grid').append(a);
+ });
+}
+const count=()=>$('cartBtn').textContent=`Cart (${bag.length})`;
+let filter='All';
+function drawCart(){
+ const box=$('items');box.innerHTML=bag.length?'':'<p>Your cart is empty. Add something from the shop.</p>';
+ CATS.forEach(cat=>{
+  const list=bag.filter(p=>p.cat===cat);if(!list.length)return;
+  const f=document.createElement('fieldset');f.innerHTML=`<legend>${cat}</legend>`;
+  [...list,null].forEach(p=>{
+   const row=document.createElement('div');row.className='line';
+   row.innerHTML=`<label><input type="radio" name="${cat}">${p?`<img src="${p.img}" alt=""> ${p.name}, ৳${p.price}`:'None'}</label>${p?'<button>Remove</button>':''}`;
+   const r=row.querySelector('input');r.checked=(pick[cat]||null)===p;
+   r.onchange=()=>{pick[cat]=p;drawCart()};
+   if(p)row.querySelector('button').onclick=()=>{bag.splice(bag.indexOf(p),1);if(pick[cat]===p)delete pick[cat];count();drawCart();show(filter)};
+   f.append(row);
+  });
+  box.append(f);
+ });
+ if(bag.length)box.insertAdjacentHTML('beforeend',`<strong>Cart total: ৳${bag.reduce((t,p)=>t+p.price,0)}</strong>`);
+ $('outfitBtn').disabled=!CATS.some(c=>pick[c]);
+}
+$('cartBtn').onclick=()=>{drawCart();cart.showModal()};
+$('outfitBtn').onclick=()=>{
+ outfit=CATS.map(c=>pick[c]).filter(Boolean);job++;$('go').disabled=false;
+ $('tTitle').textContent=outfit.map(p=>p.name).join(' + ');
+ $('after').textContent='Your try-on';$('status').textContent='';
+ cart.close();tryon.showModal();
+};
+// Draws any image onto a canvas, max 1536px, and returns a PNG data URL
+function toPng(src){return new Promise((res,rej)=>{
+ const i=new Image();
+ i.onload=()=>{const k=Math.min(1,1536/Math.max(i.width,i.height)),c=document.createElement('canvas');
+  c.width=i.width*k;c.height=i.height*k;const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);res(c.toDataURL('image/png'))};
+ i.onerror=()=>rej(new Error('That image could not be read. Use a JPG or PNG.'));
+ i.src=src;
+})}
+async function readFile(f){const u=URL.createObjectURL(f);try{return await toPng(u)}finally{URL.revokeObjectURL(u)}}
+const garmentPngs=()=>Promise.all(outfit.map(p=>toPng(p.img)));
+$('photo').onchange=async e=>{
+ person=null;$('before').textContent='Your photo';$('after').textContent='Your try-on';
+ if(!e.target.files[0])return;
+ try{person=await readFile(e.target.files[0]);$('before').innerHTML=`<img alt="Your photo" src="${person}">`}catch(err){$('status').textContent=err.message}
+};
+const prompt_=()=>`Virtual clothing try-on. Image 1 is a photo of a person. ${outfit.map((p,i)=>`Image ${i+2} shows a garment: ${p.desc}.`).join(' ')} Edit image 1 so the person wears all of these garments together, replacing only the matching items of clothing. ${pick.Shirts&&pick.Jackets?'Wear the jacket open over the shirt so both are visible.':''} Keep the face, body shape, pose, all other clothes and background exactly the same. Keep the person fully and modestly clothed. Match the lighting and fabric folds. If the person appears to be under 18, do not edit the image.`;
+$('copy').onclick=()=>navigator.clipboard.writeText(prompt_()).then(()=>$('status').textContent='Prompt copied.',()=>$('status').textContent=prompt_());
+$('save').onclick=async()=>{(await garmentPngs()).forEach((u,i)=>{const a=document.createElement('a');a.href=u;a.download=outfit[i].name+'.png';a.click()})};
+
+$('go').onclick=async()=>{
+ if(!person||!$('ok').checked){$('status').textContent='Add your photo, and tick the box first.';return}
+ const id=++job;
+ $('go').disabled=true;$('status').textContent='Making your try-on. This can take a little while.';
+ try{
+  if(!puter.auth.isSignedIn()){
+   $('status').textContent='Sign in to Puter in the popup to continue.';
+   await puter.auth.signIn();
+  }
+  $('status').textContent='Making your try-on. This can take a little while.';
+  const blob=async d=>(await fetch(d)).blob();
+  const out=await puter.ai.txt2img(prompt_(),{model:MODEL,input_images:await Promise.all([person,...await garmentPngs()].map(blob))});
+  if(id!==job)return;
+  $('after').innerHTML=`<img alt="You wearing the selected outfit" src="${out.src}">`;
+  $('status').textContent='Done.';
+ }catch(err){if(id===job)$('status').textContent=err.message||err.error?.message||'Try-on failed. Check your Puter sign-in and remaining credit.'}
+ finally{if(id===job)$('go').disabled=false}
+};
+show('All');
+</script>
+</body>
+</html>
